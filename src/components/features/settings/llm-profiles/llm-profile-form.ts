@@ -1,4 +1,5 @@
 import { LLM_PROVIDER_CONNECTION_KEY } from "#/constants/llm-provider-connection";
+import { isOpenAiCompatibleConfig } from "#/constants/openai-compatible";
 import {
   LLM_AUTH_TYPE_API_KEY,
   LLM_AUTH_TYPE_KEY,
@@ -76,6 +77,8 @@ export interface BuildProfileLlmConfigOptions {
   /** Whether this backend can link a profile to a provider connection. */
   supportsConnections: boolean;
   isCloud: boolean;
+  /** Whether the OpenAI Compatible provider is selected in the form. */
+  isOpenAiCompatible?: boolean;
 }
 
 /**
@@ -90,6 +93,7 @@ export function buildProfileLlmConfig({
   view,
   supportsConnections,
   isCloud,
+  isOpenAiCompatible = false,
 }: BuildProfileLlmConfigOptions): {
   llmConfig: Record<string, unknown>;
   connectionId: string;
@@ -154,10 +158,24 @@ export function buildProfileLlmConfig({
       delete llmConfig.api_key;
       delete llmConfig.base_url;
     } else {
-      // The Basic tab has no base_url field. Preserve an existing hidden value
-      // when the model did not actually change; if the user chooses a new model,
-      // drop the old base URL so provider defaults can apply to that model.
-      if (didChangeModelInBasic) {
+      // The Basic tab has no base_url field for standard providers. Preserve an
+      // existing hidden value when the model did not actually change; if the
+      // user chooses a new model, drop the old base URL so provider defaults
+      // can apply to that model. OpenAI Compatible profiles show Base URL in
+      // Basic, so their custom endpoint must survive model changes.
+      const baseUrlValue =
+        typeof values["llm.base_url"] === "string"
+          ? values["llm.base_url"].trim()
+          : "";
+      const preserveBaseUrl =
+        isOpenAiCompatible ||
+        isOpenAiCompatibleConfig(
+          typeof llmConfig.model === "string" ? llmConfig.model : "",
+          baseUrlValue,
+        );
+      if (preserveBaseUrl) {
+        llmConfig.base_url = baseUrlValue;
+      } else if (didChangeModelInBasic) {
         delete llmConfig.base_url;
       }
 

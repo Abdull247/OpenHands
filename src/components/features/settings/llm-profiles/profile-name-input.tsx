@@ -53,7 +53,7 @@ export const ProfileNameInput = forwardRef<
   const describedById = ruleTestId ?? `${ruleId}-rule`;
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 w-full min-w-0">
       <SettingsInput
         ref={ref}
         testId={testId}

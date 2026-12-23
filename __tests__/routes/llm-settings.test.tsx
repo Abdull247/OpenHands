@@ -150,6 +150,60 @@ describe("LlmSettingsScreen", () => {
     expect(screen.getByTestId("llm-api-key-input")).toBeInTheDocument();
   });
 
+  it("shows Base URL in Basic and saves it for the OpenAI Compatible provider", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(SettingsService, "getSettings").mockResolvedValue(
+      buildSettings({
+        llm_model: "openai/gpt-4o",
+        llm_api_key_set: true,
+        agent_settings: {
+          ...MOCK_DEFAULT_USER_SETTINGS.agent_settings,
+          llm: {
+            model: "openai/gpt-4o",
+            api_key: null,
+            base_url: "",
+          },
+        },
+      }),
+    );
+    vi.spyOn(ConfigService, "searchProviders").mockResolvedValue({
+      items: [{ name: "openai", verified: true }],
+      next_page_id: null,
+    });
+    vi.spyOn(ConfigService, "searchModels").mockResolvedValue({
+      items: [],
+      next_page_id: null,
+    });
+    const saveSpy = vi
+      .spyOn(SettingsService, "saveSettings")
+      .mockResolvedValue(true);
+
+    renderLlmSettingsScreen({
+      initialValueOverrides: {
+        "llm.model": "openai/gpt-4o",
+        "llm.base_url": "",
+        "llm.api_key": "sk-test",
+      },
+    });
+
+    await screen.findByTestId("llm-settings-screen");
+    expect(screen.queryByTestId("base-url-input")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("llm-provider-input"));
+    await user.click(
+      await screen.findByText("MODEL_SELECTOR$OPENAI_COMPATIBLE"),
+    );
+    const baseUrlInput = await screen.findByTestId("base-url-input");
+    await user.type(baseUrlInput, "https://api.arena.ai/v1");
+    fireEvent.click(screen.getByTestId("save-button"));
+
+    await waitFor(() => expect(saveSpy).toHaveBeenCalled());
+    const payload = saveSpy.mock.calls[0][0] as Record<string, unknown>;
+    const llmPayload = (payload.agent_settings_diff as Record<string, unknown>)
+      .llm as Record<string, unknown>;
+    expect(llmPayload.base_url).toBe("https://api.arena.ai/v1");
+  });
+
   it("hides the stream setting because Agent Canvas always streams", async () => {
     const schema = structuredClone(
       MOCK_DEFAULT_USER_SETTINGS.agent_settings_schema!,

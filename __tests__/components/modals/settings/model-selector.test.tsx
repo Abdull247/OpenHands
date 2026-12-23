@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -56,6 +56,11 @@ vi.mock("react-i18next", () => ({
         LLM$PROVIDER: "LLM Provider",
         LLM$MODEL: "LLM Model",
         LLM$SELECT_MODEL_PLACEHOLDER: "Select a model",
+        MODEL_SELECTOR$OPENAI_COMPATIBLE: "OpenAI Compatible",
+        MODEL_SELECTOR$OPENAI_COMPATIBLE_ERROR:
+          "Could not load models. Check the Base URL and API key.",
+        MODEL_SELECTOR$VERIFIED: "Verified Models",
+        MODEL_SELECTOR$OTHERS: "Other Models",
       };
       return translations[key] || key;
     },
@@ -72,6 +77,62 @@ function renderWithQuery(ui: React.ReactElement) {
 }
 
 describe("ModelSelector", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("loads models from the OpenAI Compatible Base URL and filters them as the user types", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ id: "arena-large" }, { id: "arena-small" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderWithQuery(
+      <ModelSelector
+        baseUrl="https://api.arena.ai/v1"
+        apiKey="sk-arena-secret"
+        onChange={onChange}
+      />,
+    );
+
+    await user.click(screen.getByLabelText("LLM Provider"));
+    await user.click(screen.getByText("OpenAI Compatible"));
+
+    await waitFor(
+      () =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          "https://api.arena.ai/v1/models",
+          expect.objectContaining({
+            method: "GET",
+            headers: expect.objectContaining({
+              Authorization: "Bearer sk-arena-secret",
+            }),
+          }),
+        ),
+      { timeout: 2000 },
+    );
+
+    const modelInput = screen.getByLabelText("LLM Model");
+    await user.click(modelInput);
+    expect(await screen.findByText("arena-large")).toBeInTheDocument();
+
+    await user.type(modelInput, "small");
+    await waitFor(() =>
+      expect(screen.queryByText("arena-large")).not.toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("arena-small"));
+
+    expect(onChange).toHaveBeenLastCalledWith("openai", "arena-small");
+  });
+
   it("should display the provider selector", async () => {
     const user = userEvent.setup();
     renderWithQuery(<ModelSelector />);

@@ -41,9 +41,17 @@ import {
 } from "#/utils/format-model-name";
 import { FreeOpenHandsModelsNote } from "#/components/shared/free-models-note";
 import { LLM_PROVIDER_CONNECTION_KEY } from "#/constants/llm-provider-connection";
+import {
+  OPENAI_COMPATIBLE_PROVIDER,
+  isOpenAiCompatibleConfig,
+  isValidHttpUrl,
+} from "#/constants/openai-compatible";
 
 /** Dropdown sentinel for "no provider connection" (an inline key is used). */
 const NO_PROVIDER_CONNECTION = "__none__";
+
+const OPENAI_COMPATIBLE_BASE_URL_PLACEHOLDER = "https://api.arena.ai/v1";
+const OPENAI_BASE_URL_PLACEHOLDER = "https://api.openai.com";
 
 const LLM_EXCLUDED_KEYS = new Set([
   "llm.model",
@@ -130,6 +138,7 @@ export function LlmSettingsScreen({
   suppressSuccessToast,
   onSaveControlChange,
   showProviderConnection,
+  onOpenAiCompatibleChange,
 }: {
   scope?: SettingsScope;
   /** Optional hook fired after a successful save (e.g. advance an onboarding step). */
@@ -152,6 +161,8 @@ export function LlmSettingsScreen({
    * one connection exists, so the form is unchanged until the user creates one.
    */
   showProviderConnection?: boolean;
+  /** Notifies callers when the OpenAI Compatible provider is selected. */
+  onOpenAiCompatibleChange?: (selected: boolean) => void;
 }) {
   const { t } = useTranslation("openhands");
 
@@ -181,6 +192,56 @@ export function LlmSettingsScreen({
   });
   const lastApiKeyModelRef = React.useRef<string | null>(null);
   const lastSubscriptionModelRef = React.useRef<string | null>(null);
+
+  const initialModelForProvider = String(
+    initialValueOverrides?.["llm.model"] ??
+      persistedLlmSettings?.model ??
+      settings?.llm_model ??
+      "",
+  );
+  const initialBaseUrlForProvider = String(
+    initialValueOverrides?.["llm.base_url"] ??
+      persistedLlmSettings?.base_url ??
+      settings?.llm_base_url ??
+      "",
+  );
+  const [selectedProviderKey, setSelectedProviderKey] = React.useState<
+    string | null
+  >(() =>
+    isOpenAiCompatibleConfig(initialModelForProvider, initialBaseUrlForProvider)
+      ? OPENAI_COMPATIBLE_PROVIDER
+      : null,
+  );
+  const hasResolvedCompatibleProviderRef = React.useRef(
+    selectedProviderKey === OPENAI_COMPATIBLE_PROVIDER,
+  );
+
+  React.useEffect(() => {
+    if (hasResolvedCompatibleProviderRef.current) return;
+    if (
+      isOpenAiCompatibleConfig(
+        initialModelForProvider,
+        initialBaseUrlForProvider,
+      )
+    ) {
+      hasResolvedCompatibleProviderRef.current = true;
+      setSelectedProviderKey(OPENAI_COMPATIBLE_PROVIDER);
+      onOpenAiCompatibleChange?.(true);
+    }
+  }, [
+    initialModelForProvider,
+    initialBaseUrlForProvider,
+    onOpenAiCompatibleChange,
+  ]);
+
+  const handleProviderChange = React.useCallback(
+    (provider: string | null) => {
+      if (provider) hasResolvedCompatibleProviderRef.current = true;
+      setSelectedProviderKey(provider);
+      onOpenAiCompatibleChange?.(provider === OPENAI_COMPATIBLE_PROVIDER);
+    },
+    [onOpenAiCompatibleChange],
+  );
 
   React.useEffect(() => {
     if (initialAuthType === LLM_AUTH_TYPE_SUBSCRIPTION) {
@@ -232,6 +293,11 @@ export function LlmSettingsScreen({
       const showOpenHandsApiKeyHelp = isOpenHandsProviderModel(modelValue);
       const authType = resolveLlmAuthType(values[LLM_AUTH_TYPE_KEY]);
       const isSubscriptionAuth = authType === LLM_AUTH_TYPE_SUBSCRIPTION;
+      const isOpenAiCompatible =
+        !isSubscriptionAuth &&
+        (selectedProviderKey === OPENAI_COMPATIBLE_PROVIDER ||
+          (selectedProviderKey === null &&
+            isOpenAiCompatibleConfig(modelValue, baseUrlValue)));
       // On cloud the OpenHands provider is backed by a server-minted LLM key,
       // so the inline API key / base URL inputs are not user-supplied. Local
       // mode still collects an api_key (the OpenHands provider can run against
@@ -339,6 +405,25 @@ export function LlmSettingsScreen({
         </>
       );
 
+      const renderBaseUrlInput = (testId: string) => (
+        <SettingsInput
+          testId={testId}
+          label={t(I18nKey.SETTINGS$BASE_URL)}
+          type="text"
+          className="w-full"
+          value={baseUrlValue}
+          placeholder={
+            isOpenAiCompatible
+              ? OPENAI_COMPATIBLE_BASE_URL_PLACEHOLDER
+              : OPENAI_BASE_URL_PLACEHOLDER
+          }
+          onChange={(value) => onChange("llm.base_url", value)}
+          isDisabled={isDisabled}
+          required={isOpenAiCompatible}
+          showRequiredTag={isOpenAiCompatible}
+        />
+      );
+
       const handleAuthTypeChange = (selectedKey: React.Key | null) => {
         if (selectedKey == null) return;
         const nextAuthType =
@@ -416,10 +501,10 @@ export function LlmSettingsScreen({
       );
 
       return (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-6 w-full min-w-0">
           {view === "basic" ? (
             <div
-              className="flex flex-col gap-6"
+              className="flex flex-col gap-6 w-full min-w-0"
               data-testid="llm-settings-form-basic"
             >
               {renderAuthTypeInput()}
@@ -430,6 +515,9 @@ export function LlmSettingsScreen({
                 <>
                   <ModelSelector
                     currentModel={modelValue || undefined}
+                    baseUrl={baseUrlValue}
+                    apiKey={apiKeyValue}
+                    onProviderChange={handleProviderChange}
                     onChange={(provider, model) => {
                       const nextModel = buildModelId(provider, model);
                       if (nextModel) {
@@ -439,6 +527,15 @@ export function LlmSettingsScreen({
                     wrapperClassName="!flex-col !gap-6"
                     isDisabled={isDisabled}
                   />
+
+                  {isOpenAiCompatible &&
+                  !isLinkedToConnection &&
+                  !hideInlineCredentials
+                    ? renderBaseUrlInput(
+                        // eslint-disable-next-line i18next/no-literal-string -- DOM id, not user-facing
+                        "base-url-input",
+                      )
+                    : null}
 
                   {showConnectionSelector ? renderConnectionSelector() : null}
 
@@ -457,7 +554,7 @@ export function LlmSettingsScreen({
             </div>
           ) : (
             <div
-              className="flex flex-col gap-6"
+              className="flex flex-col gap-6 w-full min-w-0"
               data-testid="llm-settings-form-advanced"
             >
               {renderAuthTypeInput()}
@@ -487,19 +584,12 @@ export function LlmSettingsScreen({
 
                   {showConnectionSelector ? renderConnectionSelector() : null}
 
-                  {isLinkedToConnection || hideInlineCredentials ? null : (
-                    <SettingsInput
-                      testId="base-url-input"
-                      label={t(I18nKey.SETTINGS$BASE_URL)}
-                      type="text"
-                      className="w-full"
-                      value={baseUrlValue}
-                      // eslint-disable-next-line i18next/no-literal-string -- example value, not translatable
-                      placeholder="https://api.openai.com"
-                      onChange={(value) => onChange("llm.base_url", value)}
-                      isDisabled={isDisabled}
-                    />
-                  )}
+                  {isLinkedToConnection || hideInlineCredentials
+                    ? null
+                    : renderBaseUrlInput(
+                        // eslint-disable-next-line i18next/no-literal-string -- DOM id, not user-facing
+                        "base-url-input",
+                      )}
 
                   {isLinkedToConnection || hideInlineCredentials
                     ? null
@@ -527,6 +617,8 @@ export function LlmSettingsScreen({
       freeModels,
       settings?.llm_api_key_set,
       subscriptionModels,
+      selectedProviderKey,
+      handleProviderChange,
       t,
     ],
   );
@@ -548,11 +640,17 @@ export function LlmSettingsScreen({
       );
       const llm = (agentSettings.llm ?? {}) as Record<string, unknown>;
       const authType = resolveLlmAuthType(context.values[LLM_AUTH_TYPE_KEY]);
+      const model = String(context.values["llm.model"] ?? "").trim();
+      const baseUrl = String(context.values["llm.base_url"] ?? "").trim();
+      const isOpenAiCompatible =
+        authType !== LLM_AUTH_TYPE_SUBSCRIPTION &&
+        (selectedProviderKey === OPENAI_COMPATIBLE_PROVIDER ||
+          (selectedProviderKey === null &&
+            isOpenAiCompatibleConfig(model, baseUrl)));
 
       if (authType === LLM_AUTH_TYPE_SUBSCRIPTION) {
         llm.auth_type = LLM_AUTH_TYPE_SUBSCRIPTION;
         llm.subscription_vendor = OPENAI_SUBSCRIPTION_VENDOR;
-        const model = String(context.values["llm.model"] ?? "").trim();
         if (!model) throw new Error(t(I18nKey.SETTINGS$MODEL_REQUIRED));
         llm.model = model;
         delete llm.api_key;
@@ -562,7 +660,18 @@ export function LlmSettingsScreen({
           llm.auth_type = LLM_AUTH_TYPE_API_KEY;
           llm.subscription_vendor = null;
         }
-        if (context.view === "basic" && llm.model !== undefined) {
+        if (isOpenAiCompatible) {
+          if (!isValidHttpUrl(baseUrl)) {
+            throw new Error(
+              t(I18nKey.SETTINGS$OPENAI_COMPATIBLE_BASE_URL_REQUIRED),
+            );
+          }
+          // Only touch base_url when the user edited the Base URL or model;
+          // otherwise an existing custom endpoint stays an unchanged setting.
+          if (context.dirty["llm.base_url"] || context.dirty["llm.model"]) {
+            llm.base_url = baseUrl;
+          }
+        } else if (context.view === "basic" && llm.model !== undefined) {
           llm.base_url = getSchemaFieldDefaultValue(schema, "llm.base_url");
         }
         // On cloud the OpenHands provider uses a server-minted LLM key, so
@@ -580,7 +689,7 @@ export function LlmSettingsScreen({
       agentSettings.llm = llm;
       return { agent_settings_diff: agentSettings };
     },
-    [schema, isCloud, t],
+    [schema, isCloud, selectedProviderKey, t],
   );
 
   return (

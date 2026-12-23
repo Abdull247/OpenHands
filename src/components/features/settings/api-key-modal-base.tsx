@@ -87,7 +87,7 @@ export function ApiKeyModalBase({
         aria-modal="true"
         aria-labelledby="modal-title"
         className={cn(
-          "bg-base-secondary p-6 rounded-xl flex flex-col gap-4 border border-border",
+          "bg-base-secondary p-4 sm:p-6 rounded-xl flex flex-col gap-4 border border-border min-w-0 max-w-full",
           modalWidthClassName(width),
           MODAL_MAX_WIDTH_VIEWPORT,
         )}

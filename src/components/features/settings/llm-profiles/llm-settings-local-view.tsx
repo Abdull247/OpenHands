@@ -26,6 +26,10 @@ import {
   displaySuccessToast,
 } from "#/utils/custom-toast-handlers";
 import { I18nKey } from "#/i18n/declaration";
+import {
+  isOpenAiCompatibleConfig,
+  isValidHttpUrl,
+} from "#/constants/openai-compatible";
 import { getApiErrorMessage } from "#/utils/api-error-message";
 import {
   deriveProfileNameFromModel,
@@ -41,6 +45,7 @@ import {
   LLM_AUTH_TYPE_KEY,
   LLM_SUBSCRIPTION_VENDOR_KEY,
   OPENAI_SUBSCRIPTION_VENDOR,
+  resolveLlmAuthType,
 } from "#/constants/llm-subscription";
 import {
   buildSdkSettingsPayload,
@@ -164,6 +169,7 @@ export function LlmSettingsLocalView({
   // Whether the user typed the current create-mode name. Until they do (or
   // after they clear it), the name is auto-derived from the selected model.
   const [isProfileNameUserEdited, setIsProfileNameUserEdited] = useState(false);
+  const [isOpenAiCompatible, setIsOpenAiCompatible] = useState(false);
   const [editingProfile, setEditingProfile] = useState<EditingProfile | null>(
     null,
   );
@@ -208,6 +214,7 @@ export function LlmSettingsLocalView({
     automaticCreateBooleanKeys.current = null;
     setProfileName("");
     setIsProfileNameUserEdited(false);
+    setIsOpenAiCompatible(false);
     setEditingProfile(null);
     setViewMode("create");
   }, []);
@@ -236,6 +243,12 @@ export function LlmSettingsLocalView({
           config,
         );
 
+        setIsOpenAiCompatible(
+          isOpenAiCompatibleConfig(
+            typeof config.model === "string" ? config.model : "",
+            typeof config.base_url === "string" ? config.base_url : "",
+          ),
+        );
         setEditingProfile({ profile, initialValues, baseConfig: config });
         setProfileName(profile.name);
         setViewMode("edit");
@@ -261,6 +274,7 @@ export function LlmSettingsLocalView({
     automaticCreateBooleanKeys.current = null;
     setViewMode("list");
     setEditingProfile(null);
+    setIsOpenAiCompatible(false);
     setProfileName("");
     setSaveControl(null);
   }, [createInAgent, onCancel]);
@@ -371,7 +385,22 @@ export function LlmSettingsLocalView({
       view: saveControl.view,
       supportsConnections,
       isCloud: backend.kind === "cloud",
+      isOpenAiCompatible,
     });
+
+    const baseUrl =
+      typeof llmConfig.base_url === "string" ? llmConfig.base_url.trim() : "";
+    if (
+      isOpenAiCompatible &&
+      !connectionId &&
+      resolveLlmAuthType(llmConfig.auth_type) === LLM_AUTH_TYPE_API_KEY &&
+      !isValidHttpUrl(baseUrl)
+    ) {
+      displayErrorToast(
+        t(I18nKey.SETTINGS$OPENAI_COMPATIBLE_BASE_URL_REQUIRED),
+      );
+      return;
+    }
 
     const model = typeof llmConfig.model === "string" ? llmConfig.model : "";
     if (!model) {
@@ -453,6 +482,7 @@ export function LlmSettingsLocalView({
     viewMode,
     editingProfile,
     backend.kind,
+    isOpenAiCompatible,
     profilesData?.active_profile,
     saveProfile,
     activateProfile,
@@ -488,7 +518,7 @@ export function LlmSettingsLocalView({
 
   // Create/Edit view: show form with profile name input
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 w-full min-w-0">
       {!createInAgent && (
         <div className="flex flex-col gap-2">
           <BackNavButton testId="back-to-profiles" onClick={handleBackToList}>
@@ -544,11 +574,12 @@ export function LlmSettingsLocalView({
           }
           showProviderConnection={supportsConnections}
           onSaveControlChange={handleSaveControlChange}
+          onOpenAiCompatibleChange={setIsOpenAiCompatible}
         />
       )}
 
       {/* Action buttons */}
-      <div className="flex justify-start gap-3 pt-4">
+      <div className="flex flex-wrap justify-start gap-3 pt-4">
         <BrandButton
           testId="cancel-profile-btn"
           type="button"

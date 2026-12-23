@@ -97,7 +97,7 @@ export function ModalBackdrop({
           onClick={handleClick}
           className="fixed inset-0 bg-black opacity-60"
         />
-        <div className="relative">{children}</div>
+        <div className="relative min-w-0 max-w-full">{children}</div>
       </div>
     </AppearancePortal>
   );

@@ -13,6 +13,13 @@ import { HelpLink } from "#/ui/help-link";
 import { PRODUCT_URL } from "#/utils/constants";
 import { useSearchProviders } from "#/hooks/query/use-search-providers";
 import { useProviderModels } from "#/hooks/query/use-provider-models";
+import { useOpenAiCompatibleModels } from "#/hooks/query/use-openai-compatible-models";
+import {
+  OPENAI_COMPATIBLE_BASE_PROVIDER,
+  OPENAI_COMPATIBLE_PROVIDER,
+  isOpenAiCompatibleBaseUrl,
+  isValidHttpUrl,
+} from "#/constants/openai-compatible";
 import { FREE_MODEL_BADGE_LABEL } from "#/utils/format-model-name";
 import { FreeOpenHandsModelsNote } from "#/components/shared/free-models-note";
 import type { LLMProvider } from "#/api/config-service/config-service.types";
@@ -41,7 +48,12 @@ const stopWheelPropagation: React.WheelEventHandler<HTMLElement> = (event) => {
 interface ModelSelectorProps {
   isDisabled?: boolean;
   currentModel?: string;
+  /** Custom Base URL for the OpenAI Compatible provider. */
+  baseUrl?: string;
+  /** API key used to authorize the OpenAI Compatible `/models` request. */
+  apiKey?: string;
   onChange?: (provider: string | null, model: string | null) => void;
+  onProviderChange?: (provider: string | null) => void;
   onDefaultValuesChanged?: (
     provider: string | null,
     model: string | null,
@@ -50,15 +62,24 @@ interface ModelSelectorProps {
   labelClassName?: string;
 }
 
-function OpenOnClickInput({ testId, name }: { testId: string; name: string }) {
+function OpenOnClickInput({
+  testId,
+  name,
+  onOpen,
+}: {
+  testId: string;
+  name: string;
+  onOpen?: () => void;
+}) {
   const state = useContext(ComboBoxStateContext);
   return (
     <Input
       data-testid={testId}
       name={name}
-      className="border-0 bg-transparent shadow-none outline-none focus:ring-0 focus-visible:ring-0 data-[focused=true]:ring-0"
+      className="min-w-0 flex-1 border-0 bg-transparent shadow-none outline-none focus:ring-0 focus-visible:ring-0 data-[focused=true]:ring-0"
       onClick={() => {
         if (state && !state.isOpen) state.open(null, "manual");
+        onOpen?.();
       }}
     />
   );
@@ -67,7 +88,10 @@ function OpenOnClickInput({ testId, name }: { testId: string; name: string }) {
 export function ModelSelector({
   isDisabled,
   currentModel,
+  baseUrl,
+  apiKey,
   onChange,
+  onProviderChange,
   onDefaultValuesChanged,
   wrapperClassName,
   labelClassName,
@@ -77,13 +101,29 @@ export function ModelSelector({
     null,
   );
   const [selectedModel, setSelectedModel] = React.useState<string | null>(null);
+  const baseUrlRef = React.useRef(baseUrl ?? "");
+  baseUrlRef.current = baseUrl ?? "";
+
+  const isOpenAiCompatible = selectedProvider === OPENAI_COMPATIBLE_PROVIDER;
+  const compatibleModels = useOpenAiCompatibleModels({
+    baseUrl: baseUrl ?? "",
+    apiKey: apiKey ?? "",
+    enabled: isOpenAiCompatible,
+  });
 
   const { data: providers = [] } = useSearchProviders();
   const {
     data: providerModels = [],
-    isLoading: isLoadingModels,
-    error: modelsError,
-  } = useProviderModels(selectedProvider);
+    isLoading: isLoadingStandardModels,
+    error: standardModelsError,
+  } = useProviderModels(isOpenAiCompatible ? null : selectedProvider);
+  const compatibleModelNames = compatibleModels.data ?? [];
+  const isLoadingModels = isOpenAiCompatible
+    ? compatibleModels.isFetching
+    : isLoadingStandardModels;
+  const modelsError = isOpenAiCompatible
+    ? compatibleModels.error
+    : standardModelsError;
 
   const verifiedProviders = React.useMemo(
     () => providers.filter((p) => p.verified).sort(compareProviderLabels),
@@ -119,8 +159,20 @@ export function ModelSelector({
       const { provider, model } = extractModelAndProvider(currentModel);
 
       setLitellmId(currentModel);
-      setSelectedProvider(provider || null);
       setSelectedModel(model);
+      setSelectedProvider((previous) => {
+        const isCustomOpenAiEndpoint =
+          provider === OPENAI_COMPATIBLE_BASE_PROVIDER &&
+          isOpenAiCompatibleBaseUrl(baseUrlRef.current);
+        if (isCustomOpenAiEndpoint) return OPENAI_COMPATIBLE_PROVIDER;
+        if (
+          previous === OPENAI_COMPATIBLE_PROVIDER &&
+          provider === OPENAI_COMPATIBLE_BASE_PROVIDER
+        ) {
+          return previous;
+        }
+        return provider || null;
+      });
       onDefaultValuesChanged?.(provider || null, model);
     }
   }, [currentModel]);
@@ -128,24 +180,34 @@ export function ModelSelector({
   const handleChangeProvider = (provider: string) => {
     setSelectedProvider(provider);
     setSelectedModel(null);
-    setLitellmId(`${provider}/`);
-    onChange?.(provider, null);
+    const baseProvider =
+      provider === OPENAI_COMPATIBLE_PROVIDER
+        ? OPENAI_COMPATIBLE_BASE_PROVIDER
+        : provider;
+    setLitellmId(`${baseProvider}/`);
+    onProviderChange?.(provider);
+    onChange?.(baseProvider, null);
   };
 
   const handleChangeModel = (model: string) => {
-    let fullModel = `${selectedProvider}/${model}`;
-    if (selectedProvider === "openai") {
+    const baseProvider =
+      selectedProvider === OPENAI_COMPATIBLE_PROVIDER
+        ? OPENAI_COMPATIBLE_BASE_PROVIDER
+        : selectedProvider;
+    let fullModel = `${baseProvider}/${model}`;
+    if (baseProvider === "openai") {
       fullModel = model;
     }
     setLitellmId(fullModel);
     setSelectedModel(model);
-    onChange?.(selectedProvider, model);
+    onChange?.(baseProvider, model);
   };
 
   const clear = () => {
     setSelectedProvider(null);
     setSelectedModel(null);
     setLitellmId(null);
+    onProviderChange?.(null);
   };
 
   const isSelectedModelFree = Boolean(
@@ -187,11 +249,12 @@ export function ModelSelector({
         wrapperClassName,
       )}
     >
-      <fieldset className="flex flex-col gap-2.5 w-full">
+      <fieldset className="flex flex-col gap-2.5 w-full min-w-0">
         <label className={cn("text-sm", labelClassName)}>
           {t(I18nKey.LLM$PROVIDER)}
         </label>
         <ComboBox
+          className="w-full min-w-0"
           menuTrigger="focus"
           allowsEmptyCollection
           isRequired
@@ -229,6 +292,15 @@ export function ModelSelector({
             onWheel={stopWheelPropagation}
           >
             <ListBox className={comboBoxListBoxClassName}>
+              <ListBox.Section>
+                <ListBox.Item
+                  data-testid="provider-item-openai-compatible"
+                  id={OPENAI_COMPATIBLE_PROVIDER}
+                  textValue={t(I18nKey.MODEL_SELECTOR$OPENAI_COMPATIBLE)}
+                >
+                  {t(I18nKey.MODEL_SELECTOR$OPENAI_COMPATIBLE)}
+                </ListBox.Item>
+              </ListBox.Section>
               <ListBox.Section>
                 <Header className="text-muted">
                   {t(I18nKey.MODEL_SELECTOR$VERIFIED)}
@@ -278,12 +350,13 @@ export function ModelSelector({
         </div>
       )}
 
-      <fieldset className="flex flex-col gap-2.5 w-full">
+      <fieldset className="flex flex-col gap-2.5 w-full min-w-0">
         <label className={cn("text-sm", labelClassName)}>
           {t(I18nKey.LLM$MODEL)}
         </label>
-        <div className="relative">
+        <div className="relative w-full min-w-0">
           <ComboBox
+            className="w-full min-w-0"
             menuTrigger="focus"
             allowsEmptyCollection
             isRequired
@@ -303,6 +376,11 @@ export function ModelSelector({
               <OpenOnClickInput
                 testId="llm-model-input"
                 name="llm-model-input"
+                onOpen={() => {
+                  if (isOpenAiCompatible && isValidHttpUrl(baseUrl)) {
+                    void compatibleModels.refetch();
+                  }
+                }}
               />
               {isLoadingModels ? (
                 <Spinner
@@ -320,44 +398,61 @@ export function ModelSelector({
               onWheel={stopWheelPropagation}
             >
               <ListBox className={comboBoxListBoxClassName}>
-                <ListBox.Section>
-                  <Header className="text-muted">
-                    {t(I18nKey.MODEL_SELECTOR$VERIFIED)}
-                  </Header>
-                  {verifiedModels.map((model) => (
-                    <ListBox.Item
-                      key={model.name}
-                      id={model.name}
-                      textValue={model.name}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{model.name}</span>
-                        {model.free ? (
-                          <span className={freeModelBadgeClassName}>
-                            {FREE_MODEL_BADGE_LABEL}
-                          </span>
-                        ) : null}
-                      </span>
-                    </ListBox.Item>
-                  ))}
-                </ListBox.Section>
-                {unverifiedModels.length > 0 ? (
+                {isOpenAiCompatible ? (
                   <ListBox.Section>
-                    <Header className="text-muted">
-                      {t(I18nKey.MODEL_SELECTOR$OTHERS)}
-                    </Header>
-                    {unverifiedModels.map((model) => (
+                    {compatibleModelNames.map((name) => (
                       <ListBox.Item
-                        data-testid={`model-item-${model.name}`}
-                        key={model.name}
-                        id={model.name}
-                        textValue={model.name}
+                        data-testid={`model-item-${name}`}
+                        key={name}
+                        id={name}
+                        textValue={name}
                       >
-                        {model.name}
+                        {name}
                       </ListBox.Item>
                     ))}
                   </ListBox.Section>
-                ) : null}
+                ) : (
+                  <>
+                    <ListBox.Section>
+                      <Header className="text-muted">
+                        {t(I18nKey.MODEL_SELECTOR$VERIFIED)}
+                      </Header>
+                      {verifiedModels.map((model) => (
+                        <ListBox.Item
+                          key={model.name}
+                          id={model.name}
+                          textValue={model.name}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="truncate">{model.name}</span>
+                            {model.free ? (
+                              <span className={freeModelBadgeClassName}>
+                                {FREE_MODEL_BADGE_LABEL}
+                              </span>
+                            ) : null}
+                          </span>
+                        </ListBox.Item>
+                      ))}
+                    </ListBox.Section>
+                    {unverifiedModels.length > 0 ? (
+                      <ListBox.Section>
+                        <Header className="text-muted">
+                          {t(I18nKey.MODEL_SELECTOR$OTHERS)}
+                        </Header>
+                        {unverifiedModels.map((model) => (
+                          <ListBox.Item
+                            data-testid={`model-item-${model.name}`}
+                            key={model.name}
+                            id={model.name}
+                            textValue={model.name}
+                          >
+                            {model.name}
+                          </ListBox.Item>
+                        ))}
+                      </ListBox.Section>
+                    ) : null}
+                  </>
+                )}
               </ListBox>
             </ComboBox.Popover>
           </ComboBox>
@@ -389,7 +484,9 @@ export function ModelSelector({
         </div>
         {modelsError && (
           <p data-testid="models-error" className="text-danger text-xs">
-            {t(I18nKey.CONFIGURATION$ERROR_FETCH_MODELS)}
+            {isOpenAiCompatible
+              ? t(I18nKey.MODEL_SELECTOR$OPENAI_COMPATIBLE_ERROR)
+              : t(I18nKey.CONFIGURATION$ERROR_FETCH_MODELS)}
           </p>
         )}
         {selectedProvider === "openhands" && freeModelNames.length > 0 ? (
