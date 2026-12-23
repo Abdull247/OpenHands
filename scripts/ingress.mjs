@@ -31,6 +31,7 @@ import {
   resolveBindHost,
 } from "./bind-host.mjs";
 import { mountMarsWebBridge } from "./mars-web-bridge.mjs";
+import { handleOpenAiModelsProxy } from "./openai-models-proxy.mjs";
 import {
   createProxyHandlers,
   createRouter,
@@ -195,6 +196,7 @@ export function startIngress(config) {
     }
     const url = req.url ?? "/";
     if (marsWeb?.handleHttp(req, res)) return;
+    if (handleOpenAiModelsProxy(req, res)) return;
     const backend = route(url);
 
     if (!backend) {

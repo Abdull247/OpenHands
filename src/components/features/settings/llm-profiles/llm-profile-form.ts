@@ -1,5 +1,9 @@
 import { LLM_PROVIDER_CONNECTION_KEY } from "#/constants/llm-provider-connection";
-import { isOpenAiCompatibleConfig } from "#/constants/openai-compatible";
+import {
+  isOpenAiCompatibleBaseUrl,
+  isOpenAiCompatibleConfig,
+  withOpenAiCompatibleModelPrefix,
+} from "#/constants/openai-compatible";
 import {
   LLM_AUTH_TYPE_API_KEY,
   LLM_AUTH_TYPE_KEY,
@@ -196,6 +200,20 @@ export function buildProfileLlmConfig({
         }
       }
     }
+  }
+
+  // LiteLLM needs a provider prefix. A bare model saved against an
+  // OpenAI-compatible endpoint (typed in Advanced, or on an older saved
+  // profile) must be stored as `openai/<model>`.
+  if (
+    typeof llmConfig.model === "string" &&
+    llmConfig.model.trim() &&
+    (isOpenAiCompatible ||
+      isOpenAiCompatibleBaseUrl(
+        typeof llmConfig.base_url === "string" ? llmConfig.base_url : "",
+      ))
+  ) {
+    llmConfig.model = withOpenAiCompatibleModelPrefix(llmConfig.model);
   }
 
   return { llmConfig, connectionId };

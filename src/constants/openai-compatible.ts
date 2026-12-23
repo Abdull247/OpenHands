@@ -45,9 +45,21 @@ export function isOpenAiCompatibleConfig(
   model: string | null | undefined,
   baseUrl: string | null | undefined,
 ): boolean {
-  const { provider } = extractModelAndProvider(model ?? "");
-  return (
-    provider === OPENAI_COMPATIBLE_BASE_PROVIDER &&
-    isOpenAiCompatibleBaseUrl(baseUrl)
-  );
+  if (!isOpenAiCompatibleBaseUrl(baseUrl)) return false;
+  const { provider } = extractModelAndProvider((model ?? "").trim());
+  // A bare model name (no `provider/` prefix) on a custom endpoint is an
+  // OpenAI-compatible config too; older saves could store it without the
+  // prefix.
+  return provider === "" || provider === OPENAI_COMPATIBLE_BASE_PROVIDER;
+}
+
+/**
+ * Add the `openai/` prefix LiteLLM requires when a model saved against a
+ * custom OpenAI-compatible endpoint has no provider prefix of its own.
+ */
+export function withOpenAiCompatibleModelPrefix(model: string): string {
+  const trimmed = model.trim();
+  if (!trimmed) return trimmed;
+  const { provider } = extractModelAndProvider(trimmed);
+  return provider ? trimmed : `${OPENAI_COMPATIBLE_BASE_PROVIDER}/${trimmed}`;
 }

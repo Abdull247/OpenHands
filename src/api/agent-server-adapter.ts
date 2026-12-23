@@ -69,6 +69,10 @@ import {
   isSubscriptionLlmConfig,
 } from "#/constants/llm-subscription";
 import {
+  isOpenAiCompatibleBaseUrl,
+  withOpenAiCompatibleModelPrefix,
+} from "#/constants/openai-compatible";
+import {
   CANVAS_UI_CLIENT_TOOL,
   CANVAS_UI_CLIENT_TOOL_NAME,
   LEGACY_CANVAS_UI_TOOL_NAME,
@@ -882,6 +886,18 @@ function buildNormalizedLlmSettings(value: unknown): SettingsRecord {
     llm.base_url = baseUrl;
   } else {
     delete llm.base_url;
+  }
+
+  // A model saved against a custom OpenAI-compatible endpoint without a
+  // provider prefix (e.g. "glm-5p3-flash") makes LiteLLM fail with "LLM
+  // Provider NOT provided". Add the `openai/` prefix at send time so existing
+  // saved settings and profiles work without being edited again.
+  if (
+    baseUrl &&
+    isOpenAiCompatibleBaseUrl(baseUrl) &&
+    typeof llm.model === "string"
+  ) {
+    llm.model = withOpenAiCompatibleModelPrefix(llm.model);
   }
 
   if (isSubscriptionLlmConfig(llm)) {

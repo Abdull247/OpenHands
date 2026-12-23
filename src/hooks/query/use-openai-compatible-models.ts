@@ -13,6 +13,58 @@ export function buildOpenAiCompatibleModelsUrl(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}/models`;
 }
 
+/** Same-origin path on the Canvas web server that proxies `GET /models`. */
+export const OPENAI_COMPATIBLE_MODELS_PROXY_PATH = "/openai-models-proxy";
+
+export function buildOpenAiCompatibleModelsProxyUrl(baseUrl: string): string {
+  return `${OPENAI_COMPATIBLE_MODELS_PROXY_PATH}?base_url=${encodeURIComponent(
+    normalizeBaseUrl(baseUrl),
+  )}`;
+}
+
+function buildModelsFetchInit(apiKey: string, signal?: AbortSignal) {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const trimmedKey = apiKey.trim();
+  if (trimmedKey) {
+    headers.Authorization = `Bearer ${trimmedKey}`;
+  }
+  return { method: "GET", headers, signal } as const;
+}
+
+async function requestModels(
+  url: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(url, buildModelsFetchInit(apiKey, signal));
+}
+
+/**
+ * Ask the Canvas web server to fetch `<baseUrl>/models`. Browsers block that
+ * cross-origin request when the provider sends no CORS headers (local Ollama /
+ * LM Studio and several hosted APIs). Returns null when this deployment has no
+ * such proxy (e.g. the hosted cloud build), so the caller fetches directly.
+ */
+async function fetchModelsThroughProxy(
+  baseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<Response | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const response = await requestModels(
+      buildOpenAiCompatibleModelsProxyUrl(baseUrl),
+      apiKey,
+      signal,
+    );
+    return response.headers.get("X-OpenAi-Models-Proxy") === "1"
+      ? response
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function readErrorMessage(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
   const record = body as Record<string, unknown>;
@@ -37,17 +89,13 @@ export async function fetchOpenAiCompatibleModels({
   apiKey: string;
   signal?: AbortSignal;
 }): Promise<string[]> {
-  const headers: Record<string, string> = { Accept: "application/json" };
-  const trimmedKey = apiKey.trim();
-  if (trimmedKey) {
-    headers.Authorization = `Bearer ${trimmedKey}`;
-  }
-
-  const response = await fetch(buildOpenAiCompatibleModelsUrl(baseUrl), {
-    method: "GET",
-    headers,
-    signal,
-  });
+  const response =
+    (await fetchModelsThroughProxy(baseUrl, apiKey, signal)) ??
+    (await requestModels(
+      buildOpenAiCompatibleModelsUrl(baseUrl),
+      apiKey,
+      signal,
+    ));
 
   if (!response.ok) {
     let body: unknown = null;

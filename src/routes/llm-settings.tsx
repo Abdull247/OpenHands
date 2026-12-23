@@ -45,6 +45,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER,
   isOpenAiCompatibleConfig,
   isValidHttpUrl,
+  withOpenAiCompatibleModelPrefix,
 } from "#/constants/openai-compatible";
 
 /** Dropdown sentinel for "no provider connection" (an inline key is used). */
@@ -665,6 +666,13 @@ export function LlmSettingsScreen({
             throw new Error(
               t(I18nKey.SETTINGS$OPENAI_COMPATIBLE_BASE_URL_REQUIRED),
             );
+          }
+          // LiteLLM rejects a model with no provider prefix. Prefix a bare
+          // model (e.g. typed in Advanced) so it reaches the custom endpoint
+          // as `openai/<model>` instead of failing with "LLM Provider NOT
+          // provided".
+          if (model) {
+            llm.model = withOpenAiCompatibleModelPrefix(model);
           }
           // Only touch base_url when the user edited the Base URL or model;
           // otherwise an existing custom endpoint stays an unchanged setting.
