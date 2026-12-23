@@ -164,6 +164,7 @@ COPY scripts/feature-policy.mjs /opt/agent-canvas/feature-policy.mjs
 # feature-policy.mjs reads ../config/features.json relative to itself.
 COPY config/features.json /opt/config/features.json
 COPY scripts/proxy-utils.mjs /opt/agent-canvas/proxy-utils.mjs
+COPY scripts/openai-models-proxy.mjs /opt/agent-canvas/openai-models-proxy.mjs
 # static-server.mjs mounts the MARS web bridge, which pulls in these modules.
 COPY scripts/http-body.mjs /opt/agent-canvas/http-body.mjs
 COPY scripts/mars-web-bridge.mjs /opt/agent-canvas/mars-web-bridge.mjs
